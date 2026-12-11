@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Веб-камера{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Веб-камера</h1>
+        <p>Сделайте снимок, чтобы определить видимое выражение лица и проверить отдельные визуальные признаки усталости.</p>
+    </div>
+</div>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+{% if result %}
+{% set d = distribution|sort(attribute='score', reverse=true) %}
+<script type="application/json" id="resultData">{{ {'mode': 'camera', 'label': result, 'emoji': emoji, 'score': d[0].score}|tojson }}</script>
+{% endif %}
+
+<div class="cam-layout">
+    {% if original %}
+    <div class="cam-stage results">
+        <figure><figcaption>Исходный кадр</figcaption><img src="{{ url_for('uploaded_file', filename=original) }}" alt="Исходный кадр"></figure>
+        {% if processed %}<figure><figcaption>Face Mesh</figcaption><img src="{{ url_for('uploaded_file', filename=processed) }}" alt="Face Mesh"></figure>{% endif %}
+    </div>
+    {% else %}
+    <div class="cam-stage">
+        <video id="video" width="480" height="360" autoplay playsinline muted></video>
+        <div class="cam-frame"></div>
+        <span class="pill l1 off" id="camPill">● Камера выключена</span>
+        <span class="pill r1" id="lightPill">Освещение: —</span>
+        <span class="pill hint">Расположите лицо в рамке</span>
+        <div class="shutter-bar"><button type="button" id="snap" class="shutter" aria-label="Сделать снимок и проанализировать"><span></span></button></div>
+    </div>
+    {% endif %}
+
+    <div class="stack">
+        {% if result %}
+        <div class="card">
+            <div class="hero" style="gap:16px"><div class="emoji" style="font-size:56px">{{ emoji }}</div><div><div class="k">Ведущее выражение</div><div class="name" style="font-size:30px">{{ result }}</div></div></div>
+            <div class="fer-list" style="margin-top:16px">
+                {% for item in d %}
+                <div class="fer-row"><span>{{ item.emoji }} {{ item.name }}</span><div class="fer-track"><div class="fer-fill" style="width: {{ item.score }}%"></div></div><strong>{{ '%.1f'|format(item.score) }}%</strong></div>
+                {% endfor %}
+            </div>
+        </div>
+        {% if metrics %}
+        <div class="card"><h3>Дополнительные показатели</h3>{% for name, value in metrics.items() %}<div class="kv"><span>{{ name }}</span><b>{{ value }}</b></div>{% endfor %}</div>
+        {% endif %}
+        {% if fatigue %}
+        <div class="note"><strong>Возможные признаки усталости:</strong><br>{{ fatigue.summary }}{% if fatigue.signs %}<ul>{% for sign in fatigue.signs %}<li>{{ sign }}</li>{% endfor %}</ul>{% endif %}</div>
+        {% endif %}
+        <div class="notice">⚠ Оценки модели не являются калиброванными вероятностями внутреннего состояния человека.</div>
+        <a href="/camera" class="btn-primary">📸 Сделать новый снимок</a>
+        {% elif original %}
+        <div class="notice">Лицо на кадре не найдено. Сделайте новый снимок: лицо анфас, хорошее освещение.</div>
+        <a href="/camera" class="btn-primary">📸 Сделать новый снимок</a>
+        {% else %}
+        <div class="card">
+            <h3>Перед снимком</h3>
+            <ul class="tips">
+                <li><span>🙂</span><span>Смотрите в камеру, в кадре только одно лицо.</span></li>
+                <li><span>💡</span><span>Свет должен падать на лицо, а не за спиной.</span></li>
+                <li><span>📏</span><span>Расстояние — примерно на вытянутую руку.</span></li>
+            </ul>
+        </div>
+        <div class="notice">⚠ Оценка делается по одному снимку. Она не отражает внутреннее состояние и не подходит для диагностики.</div>
+        {% include "_history.html" %}
+        {% endif %}
+    </div>
+</div>
+<form id="camForm" method="POST" style="display:none;"><input type="hidden" name="image_data" id="imageData"></form>
+<canvas id="canvas" width="480" height="360" style="display:none;"></canvas>
+{% endblock %}
+{% block scripts %}
+{% if not original %}
+<script>
+(function () {
+    var video = document.getElementById('video'), canvas = document.getElementById('canvas'), snap = document.getElementById('snap');
+    var imageData = document.getElementById('imageData'), camForm = document.getElementById('camForm');
+    var camPill = document.getElementById('camPill'), lightPill = document.getElementById('lightPill');
+    var probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
+
+    function updateLight() {
+        if (!video.videoWidth) return;
+        var c = probe.getContext('2d'); c.drawImage(video, 0, 0, 32, 24);
+        var px = c.getImageData(0, 0, 32, 24).data, sum = 0;
+        for (var i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        var lum = sum / (px.length / 4);
+        lightPill.textContent = 'Освещение: ' + (lum < 60 ? 'слишком тёмно' : lum > 200 ? 'слишком ярко' : 'хорошее');
+    }
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        navigator.mediaDevices.getUserMedia({ video: true }).then(function (stream) {
+            video.srcObject = stream;
+            camPill.textContent = '● Камера включена'; camPill.classList.remove('off'); camPill.classList.add('live');
+            setInterval(updateLight, 1000);
+        }).catch(function (err) {
+            console.error(err);
+            alert('Не удалось получить доступ к веб-камере. Проверьте разрешения браузера.');
+        });
+    } else { alert('Браузер не поддерживает доступ к веб-камере.'); }
+
+    snap.addEventListener('click', function () {
+        if (!video.videoWidth) { alert('Камера ещё не готова.'); return; }
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        imageData.value = canvas.toDataURL('image/jpeg', 0.9);
+        camForm.submit();
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}

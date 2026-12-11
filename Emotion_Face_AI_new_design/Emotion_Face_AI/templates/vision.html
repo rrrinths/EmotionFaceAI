@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Анализ лица{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Анализ лица</h1>
+        <p>Модель компьютерного зрения анализирует выражение лица по фотографии и определяет один из семи классов.</p>
+    </div>
+</div>
+<div class="steps">
+    <span class="{% if original %}done{% else %}on{% endif %}"><b>{% if original %}✓{% else %}1{% endif %}</b>Загрузка</span><hr>
+    <span class="{% if original %}done{% endif %}"><b>{% if original %}✓{% else %}2{% endif %}</b>Анализ</span><hr>
+    <span class="{% if result %}on{% endif %}"><b>3</b>Результат</span>
+</div>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+{% if not original %}
+<div class="grid-main">
+    <form method="POST" enctype="multipart/form-data" class="card upload-form">
+        <div class="file-input-wrapper"><input type="file" name="file" id="file" accept="image/png,image/jpeg,image/webp" required><label for="file" id="fileLabel">📂 Выберите фотографию</label></div>
+        <button type="submit" class="btn-primary">Распознать выражение лица</button>
+        <p class="status-text" style="text-align:center">PNG, JPG или WEBP. Лучше всего подходит чёткое фото анфас при хорошем освещении.</p>
+    </form>
+    <div class="stack">
+        <div class="card">
+            <h3>Советы по фото</h3>
+            <ul class="tips">
+                <li><span>🙂</span><span>В кадре одно лицо, смотрит в камеру.</span></li>
+                <li><span>💡</span><span>Ровный свет, без сильных теней.</span></li>
+                <li><span>🕶</span><span>Лицо не закрыто очками, маской или рукой.</span></li>
+            </ul>
+        </div>
+        {% include "_history.html" %}
+    </div>
+</div>
+<script>
+document.getElementById('file').addEventListener('change', function (e) {
+    var f = e.target.files[0]; if (f) document.getElementById('fileLabel').textContent = '✅ ' + f.name;
+});
+</script>
+{% else %}
+{% if result %}
+{% set d = distribution|sort(attribute='score', reverse=true) %}
+{% set s1 = d[0].score %}{% set s2 = d[1].score if d|length > 1 else 0 %}{% set s3 = d[2].score if d|length > 2 else 0 %}
+<script type="application/json" id="resultData">{{ {'mode': 'face', 'label': result, 'emoji': emoji, 'score': s1}|tojson }}</script>
+{% endif %}
+<div class="grid-3">
+    <div class="card photo">
+        {% if processed %}<span class="tag">✓ Лицо найдено</span>{% endif %}
+        <img id="photoView" src="{{ url_for('uploaded_file', filename=processed or original) }}" alt="Результат анализа">
+        {% if processed %}<button type="button" class="toggle" id="photoToggle">◐ Сравнить с оригиналом</button>{% endif %}
+    </div>
+    {% if result %}
+    <div class="card">
+        <h3>Ведущее выражение</h3>
+        <div class="lead-name">{{ result }}</div>
+        <div class="donut" style="background: conic-gradient(var(--accent) 0 {{ s1 }}%, #c7b299 {{ s1 }}% {{ s1 + s2 }}%, #dfd2bf {{ s1 + s2 }}% {{ s1 + s2 + s3 }}%, #efe7da {{ s1 + s2 + s3 }}% 100%)">
+            <div><span class="emoji">{{ emoji }}</span><b>{{ '%.0f'|format(s1) }}%</b></div>
+        </div>
+        <div class="fer-list">
+            {% for item in d %}
+            <div class="fer-row"><span>{{ item.emoji }} {{ item.name }}</span><div class="fer-track"><div class="fer-fill" style="width: {{ item.score }}%"></div></div><strong>{{ '%.1f'|format(item.score) }}%</strong></div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="stack">
+        <div class="card">
+            <h3>Признаки на кадре</h3>
+            {% for name, value in metrics.items() %}<div class="kv"><span>{{ name }}</span><b>{{ value }}</b></div>{% endfor %}
+        </div>
+        <div class="notice"><b>Как читать результат.</b> Оценки — выход модели после нормализации, а не вероятность эмоции. Модель классифицирует видимое выражение лица на одном кадре, а не внутреннее состояние человека.</div>
+        {% if fatigue %}
+        <div class="note"><strong>Проверка возможных признаков усталости:</strong><br>{{ fatigue.summary }}
+            {% if fatigue.signs %}<ul>{% for sign in fatigue.signs %}<li>{{ sign }}</li>{% endfor %}</ul>{% endif %}
+            <p style="margin-top:8px">Показатели относятся только к одному кадру; для содержательной оценки нужен анализ последовательности кадров.</p>
+        </div>
+        {% endif %}
+        {% include "_history.html" %}
+        <a href="/vision" class="btn-primary">🔄 Другое фото</a>
+    </div>
+    {% else %}
+    <div class="stack" style="grid-column: span 2">
+        <div class="notice">Лицо на фотографии не найдено. Попробуйте другое фото: лицо анфас, хорошее освещение, ничего не закрывает черты.</div>
+        <a href="/vision" class="btn-primary">🔄 Загрузить другое фото</a>
+    </div>
+    {% endif %}
+</div>
+{% if processed %}
+<script>
+(function () {
+    var img = document.getElementById('photoView'), btn = document.getElementById('photoToggle');
+    var mesh = {{ url_for('uploaded_file', filename=processed)|tojson }}, orig = {{ url_for('uploaded_file', filename=original)|tojson }}, showMesh = true;
+    btn.addEventListener('click', function () {
+        showMesh = !showMesh; img.src = showMesh ? mesh : orig;
+        btn.textContent = showMesh ? '◐ Сравнить с оригиналом' : '◑ Показать разметку';
+    });
+})();
+</script>
+{% endif %}
+{% endif %}
+{% endblock %}

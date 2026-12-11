@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Emotion & Face AI{% endblock %} — Emotion & Face AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% set nav = [('/', '🎙', 'Голос', 'Анализ голоса'), ('/vision', '🎭', 'Лицо', 'Анализ лица'), ('/camera', '📷', 'Камера', 'Веб-камера'), ('/about', 'ℹ️', 'О проекте', 'О проекте')] %}
+<div class="app">
+    <aside class="sidebar">
+        <div class="logo">◉ Emotion &amp; Face AI</div>
+        {% for url, icon, short, full in nav %}
+            {% if loop.last %}<div class="nav-sep">ПРОЕКТ</div>{% endif %}
+            <a class="nav-item{% if request.path == url %} on{% endif %}" href="{{ url }}"><span>{{ icon }}</span>{{ full }}</a>
+        {% endfor %}
+        <div class="side-note">Учебный прототип. Не является медицинским или психологическим инструментом.</div>
+    </aside>
+    <main class="content">
+        {% block content %}{% endblock %}
+    </main>
+</div>
+<nav class="tabbar">
+    {% for url, icon, short, full in nav %}
+        <a href="{{ url }}" class="{% if request.path == url %}on{% endif %}"><span>{{ icon }}</span>{{ short }}</a>
+    {% endfor %}
+</nav>
+<script src="{{ url_for('static', filename='history.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

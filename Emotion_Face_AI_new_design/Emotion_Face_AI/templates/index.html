@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Анализ голоса{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Анализ голоса</h1>
+        <p>Загрузите аудиофайл или запишите голос. Результат формируется обученной моделью Random Forest.</p>
+    </div>
+</div>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+{% if not result %}
+<div class="grid-main">
+    <form method="POST" enctype="multipart/form-data" class="card upload-form" id="uploadForm">
+        <div class="input-group">
+            <button type="button" id="recordBtn" class="btn-record">🎙️ Записать голос</button>
+            <p id="statusText" class="status-text">Говорите естественно, хватит 5–10 секунд. Запись браузера преобразуется сервером в WAV (требуется FFmpeg).</p>
+        </div>
+        <div class="or">или</div>
+        <div class="file-input-wrapper">
+            <input type="file" name="file" id="file" accept=".wav,.webm,.mp3,.ogg,.m4a" required>
+            <label for="file" id="fileLabel">📂 Выберите аудиофайл</label>
+        </div>
+        <div id="audioPreview" class="audio-preview hidden">
+            <p>Предпрослушивание:</p><audio id="audioPlayer" controls></audio>
+        </div>
+        <button type="submit" class="btn-primary" id="submitBtn">
+            <span class="btn-text">Распознать эмоцию</span><div class="loader hidden" id="loader"></div>
+        </button>
+    </form>
+    <div class="stack">
+        <div class="card">
+            <h3>Как получить лучший результат</h3>
+            <ul class="tips">
+                <li><span>🔇</span><span>Запишите речь в тихом месте, без фоновой музыки.</span></li>
+                <li><span>⏱</span><span>Длительность записи — не менее 2 секунд.</span></li>
+                <li><span>🎤</span><span>Держите микрофон на одном расстоянии.</span></li>
+            </ul>
+        </div>
+        {% include "_history.html" %}
+    </div>
+</div>
+{% else %}
+{% set ambiguous = top_margin is not none and normalized_entropy is not none and (top_margin < 10 or normalized_entropy > 0.85) %}
+<script type="application/json" id="resultData">{{ {'mode': 'voice', 'label': result, 'emoji': emoji, 'score': ensemble_score}|tojson }}</script>
+<div class="grid-main">
+    <div class="card">
+        <div class="hero">
+            <div class="emoji">{{ emoji }}</div>
+            <div>
+                <div class="k">Результат классификации</div>
+                <div class="name">{{ result }}</div>
+            </div>
+            <div class="big-score"><div class="k">Оценка ансамбля</div><div class="v">{{ '%.0f'|format(ensemble_score) }}%</div></div>
+        </div>
+        <div class="vbars">
+            {% for name, value in top_emotions.items() %}
+            <div class="vbar{% if loop.first %} top{% endif %}"><b>{{ '%.0f'|format(value) }}%</b><i style="height: {{ [value * 2.8, 1]|max }}%"></i></div>
+            {% endfor %}
+        </div>
+        <div class="vlabels">{% for name, value in top_emotions.items() %}<span>{{ name }}</span>{% endfor %}</div>
+        <p class="status-text" style="margin-top:16px">Оценка ансамбля — доля голосов деревьев Random Forest. Это не калиброванная вероятность эмоционального состояния.</p>
+    </div>
+    <div class="stack">
+        <div class="card">
+            <div class="k">Однозначность результата</div>
+            <div class="light{% if ambiguous %} amber{% endif %}"><i></i>{% if ambiguous %}Неоднозначный{% else %}Выраженный класс{% endif %}</div>
+            <div class="kv"><span>Отрыв от 2-го класса</span><b>{{ top_margin }} п.п.</b></div>
+            <div class="kv"><span>Нормированная энтропия</span><b>{{ normalized_entropy }}</b></div>
+            <p class="status-text" style="margin-top:10px">Энтропия ближе к 1 — оценки распределены между классами равномернее.</p>
+        </div>
+        <div class="notice">⚠ {% if ambiguous %}Модель слабо отделяет выбранный класс от остальных: это лишь наиболее высокая оценка, а не установленное состояние.{% else %}Указанный класс — наиболее выраженный результат модели. Он не подтверждает фактическое эмоциональное состояние человека.{% endif %}</div>
+        {% include "_history.html" %}
+        <a href="/" class="btn-primary">🔄 Проанализировать другой файл</a>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='script.js') }}"></script>{% endblock %}
